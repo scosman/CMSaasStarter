@@ -79,26 +79,28 @@ export const fetchSubscription = async ({
 }: {
   customerId: string
 }) => {
-  // Fetch user's subscriptions
-  let stripeSubscriptions
+  let primaryStripeSubscription: Stripe.Subscription | undefined
+  let hasEverHadSubscription = false
   try {
-    stripeSubscriptions = await stripe.subscriptions.list({
+    // Canceled subscriptions can fill a page before the current one appears.
+    for await (const subscription of stripe.subscriptions.list({
       customer: customerId,
       limit: 100,
       status: "all",
-    })
+    })) {
+      hasEverHadSubscription = true
+      if (
+        subscription.status === "active" ||
+        subscription.status === "trialing" ||
+        subscription.status === "past_due"
+      ) {
+        primaryStripeSubscription = subscription
+        break
+      }
+    }
   } catch (e) {
     return { error: e }
   }
-
-  // find "primary". The user may have several old ones, we want an active one (including trials, and past_due in grace period).
-  const primaryStripeSubscription = stripeSubscriptions.data.find((x) => {
-    return (
-      x.status === "active" ||
-      x.status === "trialing" ||
-      x.status === "past_due"
-    )
-  })
   let appSubscription = null
   if (primaryStripeSubscription) {
     const productId =
@@ -120,8 +122,6 @@ export const fetchSubscription = async ({
       appSubscription: appSubscription,
     }
   }
-
-  const hasEverHadSubscription = stripeSubscriptions.data.length > 0
 
   return {
     primarySubscription,
